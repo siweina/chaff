@@ -20,6 +20,7 @@ import {
   emptyGeminiCandidateMessage,
   geminiBlockedMessage,
   is403PermissionError,
+  isFileSizeLimitExceededError,
   isInvalidArgumentError,
   isMaxTokensError,
   isRetryableError,
@@ -432,7 +433,11 @@ export const geminiGenJsonFromConvo: <T extends ZodType>(
       }
     } catch (err) {
       const norm = normalizeError(err);
-      if (!is403PermissionError(norm) && !isUnsupportedMimeTypeError(norm)) {
+      if (
+        !is403PermissionError(norm) &&
+        !isUnsupportedMimeTypeError(norm) &&
+        !isFileSizeLimitExceededError(norm)
+      ) {
         throw err;
       }
     }

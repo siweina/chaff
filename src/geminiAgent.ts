@@ -91,6 +91,7 @@ import {
   baseMimeType,
   createRunAbortedError,
   is403PermissionError,
+  isFileSizeLimitExceededError,
   isInvalidArgumentError,
   isRetryableError,
   isRunAbortedError,
@@ -264,6 +265,7 @@ const extractReferencedFileUriFromError = (
 const isRecoverableError = (error: Error) =>
   isFileNotActiveError(error) ||
   isUnsupportedMimeTypeError(error) ||
+  isFileSizeLimitExceededError(error) ||
   isImageProcessingOrInternalError(error) ||
   isUnreachableMediaUrlError(error) ||
   is403PermissionError(error) ||
@@ -1860,12 +1862,16 @@ const stripAllUnsupportedMimeTypesAttempt = async (
     ? stripAttachmentsByMimeType(mimeType, currentEvents)
     : undefined;
   if (!mimeType || !stripped || empty(Object.keys(stripped.replacements))) {
-    return stripAllCorruptedFileAttachmentsAndRetry(
+    return stripMediaAttachmentsAndRetry(
       currentError,
       currentEvents,
       eventsToRequest,
       disableStreaming,
-      isUnsupportedOrImageProcessingError,
+      {
+        getPlaceholder: getCorruptedMediaText,
+        reason: "unsupported MIME type error",
+        isRetryableMediaError: isUnsupportedOrImageProcessingError,
+      },
     );
   }
   console.warn(
@@ -1989,10 +1995,6 @@ const stripMediaAttachmentsWithPlaceholder = (
   return { updatedHistory, replacements };
 };
 
-const stripAllCorruptedFileAttachments = stripMediaAttachmentsWithPlaceholder(
-  getCorruptedMediaText,
-);
-
 const stripAllFileAttachments = stripAllFileAttachmentsWithPlaceholder(
   getExpiredMediaText,
 );
@@ -2012,23 +2014,30 @@ const newestMediaEventId = (
     : undefined;
 };
 
-const stripAllCorruptedFileAttachmentsAndRetry = async (
+const stripMediaAttachmentsAndRetry = async (
   originalError: Error,
   events: GeminiHistoryEvent[],
   eventsToRequest: (events: GeminiHistoryEvent[]) => GenerateContentParameters,
-  disableStreaming?: boolean,
-  isRetryableMediaError: (err: Error) => boolean =
-    isImageProcessingOrInternalError,
+  disableStreaming: boolean | undefined,
+  {
+    getPlaceholder,
+    reason,
+    isRetryableMediaError,
+  }: {
+    getPlaceholder: (attachments: MediaAttachment[]) => string;
+    reason: string;
+    isRetryableMediaError: (err: Error) => boolean;
+  },
 ): Promise<GeminiOutput> => {
   const keepNewestId = newestMediaEventId(events);
   if (keepNewestId) {
     const olderStripped = stripMediaAttachmentsWithPlaceholder(
-      getCorruptedMediaText,
+      getPlaceholder,
       keepNewestId,
     )(events);
     if (nonempty(Object.keys(olderStripped.replacements))) {
       console.warn(
-        "Stripping older media attachments while preserving newest media event due to image processing error:",
+        `Stripping older media attachments while preserving newest media event due to ${reason}:`,
         originalError.message,
       );
       try {
@@ -2042,14 +2051,14 @@ const stripAllCorruptedFileAttachmentsAndRetry = async (
       }
     }
   }
-  console.warn(
-    "Stripping all media attachments due to image processing or internal error:",
-    originalError.message,
-  );
-  const nuclear = stripAllCorruptedFileAttachments(events);
+  const nuclear = stripMediaAttachmentsWithPlaceholder(getPlaceholder)(events);
   if (empty(Object.keys(nuclear.replacements))) {
     throw originalError;
   }
+  console.warn(
+    `Stripping all media attachments due to ${reason}:`,
+    originalError.message,
+  );
   return await callGemini(
     eventsToRequest(nuclear.updatedHistory),
     disableStreaming,
@@ -2247,12 +2256,30 @@ async (events: GeminiHistoryEvent[]): Promise<GeminiOutput> => {
           disableStreaming,
         );
       }
-      if (isImageProcessingOrInternalError(err)) {
-        return stripAllCorruptedFileAttachmentsAndRetry(
+      if (isFileSizeLimitExceededError(err)) {
+        return stripMediaAttachmentsAndRetry(
           err,
           events,
           eventsToRequest,
           disableStreaming,
+          {
+            getPlaceholder: getOversizedMediaText,
+            reason: "file size limit exceeded error",
+            isRetryableMediaError: isFileSizeLimitExceededError,
+          },
+        );
+      }
+      if (isImageProcessingOrInternalError(err)) {
+        return stripMediaAttachmentsAndRetry(
+          err,
+          events,
+          eventsToRequest,
+          disableStreaming,
+          {
+            getPlaceholder: getCorruptedMediaText,
+            reason: "image processing or internal error",
+            isRetryableMediaError: isImageProcessingOrInternalError,
+          },
         );
       }
       if (!isExpiredOrMissingMediaError(err, events)) throw err;

@@ -153,6 +153,11 @@ export const is403PermissionError = (error: unknown) => {
 export const isUnsupportedMimeTypeError = (error: unknown) =>
   /unsupported mime type/i.test(normalizeError(error).message);
 
+export const isFileSizeLimitExceededError = (error: unknown) =>
+  /exceeds the maximum supported size limit/i.test(
+    normalizeError(error).message,
+  );
+
 export const baseMimeType = (mimeType: string): string =>
   mimeType.split(";")[0]?.trim().toLowerCase() ?? "";
 
