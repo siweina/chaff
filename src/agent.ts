@@ -491,6 +491,9 @@ export const compileGrepPattern = (
 
 const maxWholeGrepLineChars = 500;
 const grepMatchContextChars = 500;
+const maxGrepMatchDisplayChars = 500;
+const maxLongLineGrepWindows = 10;
+const maxExtraMatchScan = 1000;
 
 const withoutGlobalFlag = (re: RegExp) =>
   new RegExp(re.source, re.flags.replaceAll("g", ""));
@@ -501,30 +504,76 @@ const withGlobalFlag = (re: RegExp) =>
 const formatLongGrepLine = (
   re: RegExp,
   { n, line }: { n: number; line: string },
+  maxWindows: number,
+  charBudget: number,
 ) => {
-  const m = withoutGlobalFlag(re).exec(line);
-  const matchIndex = m?.index ?? 0;
-  const matchLength = m?.[0].length ?? 0;
-  const from = Math.max(0, matchIndex - grepMatchContextChars);
-  const to = Math.min(
-    line.length,
-    matchIndex + matchLength + grepMatchContextChars,
-  );
-  const extraMatches = Math.max(
-    0,
-    [...line.matchAll(withGlobalFlag(re))].length - 1,
-  );
-  return `${n} (chars ${from}-${to} of ${line.length}): ${from > 0 ? "…" : ""}${
-    line.slice(from, to)
-  }${to < line.length ? "…" : ""}${
-    extraMatches > 0 ? ` [${extraMatches} more matches in this line]` : ""
-  }`;
+  const windows: string[] = [];
+  let lastWindowEnd = -1;
+  let usedChars = 0;
+  let remainingMatches = 0;
+  let cappedRemaining = false;
+
+  for (const m of line.matchAll(withGlobalFlag(re))) {
+    const matchIndex = m.index ?? 0;
+    const matchLength = m[0].length;
+    if (matchIndex < lastWindowEnd) continue;
+
+    if (windows.length < maxWindows) {
+      const from = Math.max(0, matchIndex - grepMatchContextChars);
+      const isTruncatedMatch = matchLength > maxGrepMatchDisplayChars;
+      const to = Math.min(
+        line.length,
+        isTruncatedMatch
+          ? matchIndex + maxGrepMatchDisplayChars
+          : matchIndex + matchLength + grepMatchContextChars,
+      );
+      const snippet = `${n} (chars ${from}-${to} of ${line.length}): ${
+        from > 0 ? "…" : ""
+      }${line.slice(from, to)}${to < line.length ? "…" : ""}${
+        isTruncatedMatch
+          ? ` [match truncated: ${matchLength} chars matched; use a non-greedy or narrower regex]`
+          : ""
+      }`;
+      const nextUsed = windows.length === 0
+        ? snippet.length
+        : usedChars + 1 + snippet.length;
+      if (windows.length === 0 || nextUsed <= charBudget) {
+        windows.push(snippet);
+        usedChars = nextUsed;
+        lastWindowEnd = to;
+        continue;
+      }
+    }
+
+    remainingMatches++;
+    if (remainingMatches >= maxExtraMatchScan) {
+      cappedRemaining = true;
+      break;
+    }
+  }
+
+  if (windows.length === 0) {
+    const snippet = line.slice(0, maxWholeGrepLineChars);
+    return `${n} (chars 0-${snippet.length} of ${line.length}): ${snippet}…`;
+  }
+
+  if (remainingMatches > 0) {
+    windows[windows.length - 1] += ` [${remainingMatches}${
+      cappedRemaining ? "+" : ""
+    } more matches in this line]`;
+  }
+  return windows.join("\n");
 };
 
-const formatGrepMatch = (re: RegExp, match: { n: number; line: string }) =>
+const formatGrepMatch = (
+  re: RegExp,
+  match: { n: number; line: string },
+  maxWindows: number,
+  charBudget: number,
+) =>
   match.line.length <= maxWholeGrepLineChars
     ? `${match.n}: ${match.line}`
-    : formatLongGrepLine(re, match);
+    : formatLongGrepLine(re, match, maxWindows, charBudget);
 
 const grepScratchLines = (
   content: string,
@@ -546,23 +595,49 @@ const grepScratchLines = (
   const compiled = compileGrepPattern(pattern);
   if (!compiled.ok) return compiled;
   const { re } = compiled;
+  const testRe = withoutGlobalFlag(re);
   const allMatches = content
     .split("\n")
     .map((line, idx) => ({ line, n: idx + 1 }))
-    .filter(({ line }) => re.test(line));
+    .filter(({ line }) => testRe.test(line));
   const matchesFromStart = allMatches.filter(({ n }) => n >= startLine);
-  const limited = matchesFromStart.slice(0, numLines);
-  const truncated = matchesFromStart.length > limited.length;
-  const lastMatch = limited[limited.length - 1];
+  const candidates = matchesFromStart.slice(0, numLines);
+  const maxWindowsPerLine = Math.max(
+    1,
+    Math.min(maxLongLineGrepWindows, numLines),
+  );
+  const formattedParts: string[] = [];
+  let usedChars = 0;
+  let shownCount = 0;
+  for (const match of candidates) {
+    const remainingBudget = Math.max(0, maxScratchSliceChars - usedChars);
+    if (shownCount > 0 && remainingBudget < 200) break;
+    const formatted = formatGrepMatch(
+      re,
+      match,
+      maxWindowsPerLine,
+      remainingBudget,
+    );
+    const nextUsed = shownCount === 0
+      ? formatted.length
+      : usedChars + 1 + formatted.length;
+    if (shownCount > 0 && nextUsed > maxScratchSliceChars) break;
+    formattedParts.push(formatted);
+    usedChars = nextUsed;
+    shownCount++;
+  }
+  const truncated = matchesFromStart.length > shownCount;
+  const firstMatch = candidates[0];
+  const lastMatch = shownCount > 0 ? candidates[shownCount - 1] : undefined;
   const nextStartLine = truncated && lastMatch ? lastMatch.n + 1 : undefined;
   return {
     ok: true,
-    text: limited.map((match) => formatGrepMatch(re, match)).join("\n"),
-    matchCount: limited.length,
+    text: formattedParts.join("\n"),
+    matchCount: shownCount,
     totalMatches: allMatches.length,
     truncated,
     nextStartLine,
-    firstMatchLine: limited[0]?.n,
+    firstMatchLine: firstMatch?.n,
     lastMatchLine: lastMatch?.n,
   };
 };

@@ -1391,3 +1391,76 @@ Deno.test(
     );
   },
 );
+
+Deno.test(
+  "read_scratch_file grep caps greedy regex matches on giant single lines instead of dumping the whole line",
+  async () => {
+    const entries = Array.from(
+      { length: 200 },
+      (_, i) =>
+        `<img alt="Entry ${i} (Show ${i}) - Last Edited: 2026-01-01" src="https://example.com/${i}.jpg">`,
+    ).join(" ");
+    const history = await runFakeGrepAgent(
+      'alt="[^"]*\\(.*\\) - Last Edited',
+      entries,
+    );
+    const result = findToolResult(history);
+    assert(result, `expected tool_result. History: ${JSON.stringify(history)}`);
+    assert(
+      result.result.length < 2500,
+      `greedy grep match on a giant line must stay compact, got ${result.result.length} chars`,
+    );
+    assert(
+      result.result.includes("match truncated:"),
+      `expected truncation guidance for greedy match. Got: ${result.result}`,
+    );
+  },
+);
+
+Deno.test(
+  "read_scratch_file grep surfaces multiple non-overlapping matches inside a single long line",
+  async () => {
+    const pad = "x".repeat(1500);
+    const singleLine =
+      `${pad}MATCH_ALPHA${pad}MATCH_BETA${pad}MATCH_GAMMA${pad}`;
+    const history = await runFakeGrepAgent("MATCH_[A-Z]+", singleLine);
+    const result = findToolResult(history);
+    assert(result, `expected tool_result. History: ${JSON.stringify(history)}`);
+    assert(
+      result.result.includes("MATCH_ALPHA") &&
+        result.result.includes("MATCH_BETA") &&
+        result.result.includes("MATCH_GAMMA"),
+      `expected all 3 non-overlapping matches in the long line. Got: ${result.result}`,
+    );
+  },
+);
+
+Deno.test(
+  "read_scratch_file grep caps total output within maxToolOutputChars and paginates",
+  async () => {
+    const store = new Map<string, string>();
+    const scratchPad = makeScratchPad(store, maxToolOutputChars);
+    const longLines = Array.from(
+      { length: 40 },
+      (_, i) => `${"A".repeat(400)}TARGET_${i}${"B".repeat(400)}`,
+    ).join("\n");
+    store.set("many-long-grep-lines", longLines);
+    const tool = createReadScratchFileTool(scratchPad);
+    const res = await tool.handler({
+      id: "many-long-grep-lines",
+      grep: "TARGET_\\d+",
+      limit: 40,
+    }, "tc-budget");
+    if (typeof res !== "string") throw new Error("expected string");
+    assert(
+      res.length <= maxToolOutputChars,
+      `grep result must fit within maxToolOutputChars (${maxToolOutputChars}), got ${res.length}`,
+    );
+    assert(
+      res.includes("startLine="),
+      `truncated grep result should include continuation startLine. Got tail: ${
+        res.slice(-200)
+      }`,
+    );
+  },
+);
