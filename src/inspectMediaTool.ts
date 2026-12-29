@@ -134,6 +134,10 @@ const isTimeoutOrAbortError = (error: unknown): boolean =>
   (error.name === "AbortError" || error.name === "TimeoutError");
 
 const fetchMedia = async (url: string, mimeType: string | undefined) => {
+  const { protocol } = new URL(url);
+  if (protocol !== "http:" && protocol !== "https:") {
+    throw new Error(`Unsupported media URL protocol: ${protocol}`);
+  }
   const timeoutMs = accessInspectMediaTimeoutMs();
   const response = await fetch(url, {
     signal: AbortSignal.timeout(timeoutMs),
