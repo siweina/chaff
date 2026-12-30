@@ -5,7 +5,10 @@ const outDir = "./npm";
 await emptyDir(outDir);
 
 await build({
-  entryPoints: ["./mod.ts"],
+  entryPoints: [
+    "./mod.ts",
+    { name: "./harness", path: "./harness.ts" },
+  ],
   outDir,
   importMap: "./deno.json",
   shims: {},
@@ -61,6 +64,11 @@ await build({
         types: "./esm/mod.d.ts",
         import: "./esm/mod.js",
         default: "./esm/mod.js",
+      },
+      "./harness": {
+        types: "./esm/harness.d.ts",
+        import: "./esm/harness.js",
+        default: "./esm/harness.js",
       },
     };
     if (pkg.dependencies && typeof pkg.dependencies === "object") {

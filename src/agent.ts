@@ -4914,6 +4914,14 @@ export type AgentInputs = {
   disableTools?: boolean;
 };
 
+export type AudioTransportConfig = {
+  kind: "audio";
+  endpoint: import("./duplex.ts").DuplexEndpoint;
+  voiceName: string;
+  participantName: string;
+  deferredSkills?: Promise<Skill[]>;
+};
+
 export type AgentSpec = AgentInputs & {
   onOutputEvent?: (event: HistoryEvent) => Promise<void>;
   onModelInputHistory?: (history: HistoryEvent[]) => void;
@@ -4939,13 +4947,9 @@ export type AgentSpec = AgentInputs & {
   enableHistorySearch?: boolean;
   timezoneIANA: string;
   maxOutputTokens?: number;
-  transport?: {
-    kind: "audio";
-    endpoint: import("./duplex.ts").DuplexEndpoint;
-    voiceName: string;
-    participantName: string;
-    deferredSkills?: Promise<Skill[]>;
-  };
+  transport?:
+    | AudioTransportConfig
+    | import("./harnessTransportAgent.ts").HarnessTransportConfig;
   toolOutputScratchPad?: ToolOutputScratchPad;
   // Tools whose parameters may legitimately carry hosts that appear in no
   // instruction or history (e.g. arbitrary code execution). Matching covers

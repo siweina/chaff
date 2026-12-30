@@ -1,0 +1,35 @@
+export {
+  attachHarnessRunner,
+  buildCliHarnessCommand,
+  buildHarnessTurnPrompt,
+  type CliHarnessCommandSpec,
+  createLocalHarnessEndpoint,
+  detectCliHarness,
+  findCliExecutable,
+  type HarnessRunnerOptions,
+  type HarnessSessionEntry,
+  parseCliHarnessLine,
+  type ParsedCliHarnessEvent,
+} from "./src/cliHarnessRunner.ts";
+export {
+  type HarnessMcpServerHandle,
+  type HarnessMcpToolCallHandler,
+  startHarnessMcpServer,
+} from "./src/harnessMcpServer.ts";
+export {
+  createHarnessPair,
+  type HarnessClientMessage,
+  type HarnessEndpoint,
+  type HarnessErrorKind,
+  type HarnessRunnerEndpoint,
+  type HarnessServerMessage,
+  type HarnessToolDefinition,
+  type HarnessTurnStartPayload,
+  type HarnessUsage,
+  isSupportedCliHarness,
+  parseHarnessClientMessage,
+  parseHarnessServerMessage,
+  stableHash,
+  type SupportedCliHarness,
+  supportedCliHarnesses,
+} from "./src/harnessProtocol.ts";

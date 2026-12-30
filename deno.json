@@ -1,12 +1,15 @@
 {
   "name": "@uri/ai-utils",
-  "version": "0.4.76",
+  "version": "0.4.77",
   "minimumDependencyAge": 0,
   "license": "MIT",
-  "exports": "./mod.ts",
+  "exports": {
+    ".": "./mod.ts",
+    "./harness": "./harness.ts"
+  },
   "exclude": ["npm", "site"],
   "publish": {
-    "include": ["mod.ts", "src/**", "README.md", "deno.json"]
+    "include": ["mod.ts", "harness.ts", "src/**", "README.md", "deno.json"]
   },
   "imports": {
     "@anthropic-ai/sdk": "npm:@anthropic-ai/sdk@0.39.0",

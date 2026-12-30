@@ -23,6 +23,7 @@ import {
   injectCreateAudioSession,
   runAudioTransportAgent,
 } from "./src/audioTransportAgent.ts";
+import { runHarnessTransportAgent } from "./src/harnessTransportAgent.ts";
 import { deepseekAgentCaller } from "./src/deepseekAgent.ts";
 import { geminiAgentCaller, prepareGeminiHistory } from "./src/geminiAgent.ts";
 import { validateZodSchema } from "./src/gemini.ts";
@@ -208,6 +209,8 @@ const runAgentInner = (spec: AgentSpec): Promise<void> => {
 
   return spec.transport?.kind === "audio"
     ? runAudioTransportAgent(specWithBuiltins)
+    : spec.transport?.kind === "harness"
+    ? runHarnessTransportAgent(specWithBuiltins)
     : runAbstractAgent(specWithBuiltins, dynamicCallModel);
 };
 
@@ -219,6 +222,7 @@ export {
   activeThinkingLevel,
   type AgentInputs,
   type AgentSpec,
+  type AudioTransportConfig,
   type CallModel,
   type CallModelWrapper,
   callToResult,
@@ -371,6 +375,33 @@ export {
   getSpillThreshold,
 } from "./src/continuousCompaction.ts";
 export { createDuplexPair, type DuplexMessage } from "./src/duplex.ts";
+export {
+  createHarnessPair,
+  type HarnessClientMessage,
+  type HarnessEndpoint,
+  type HarnessErrorKind,
+  type HarnessRunnerEndpoint,
+  type HarnessServerMessage,
+  type HarnessToolDefinition,
+  type HarnessTurnStartPayload,
+  type HarnessUsage,
+  isSupportedCliHarness,
+  parseHarnessClientMessage,
+  parseHarnessServerMessage,
+  stableHash,
+  type SupportedCliHarness,
+  supportedCliHarnesses,
+} from "./src/harnessProtocol.ts";
+export {
+  computeHarnessPrefixHash,
+  formatHistoryEventForHarness,
+  formatHistoryForHarness,
+  type HarnessTransportConfig,
+  type HarnessTurnError,
+  isHarnessTurnError,
+  runHarnessTransportAgent,
+  splitHistoryPrefixAndDelta,
+} from "./src/harnessTransportAgent.ts";
 export {
   embedText,
   embedTexts,
